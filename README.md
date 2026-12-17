@@ -16,6 +16,8 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 > 作者：baby。当前由 [SirilLM/siri-llm](<https://github.com/SirilLM/siri-llm>) 仓库维护。
+>
+> 本分支（personal-hardened）是个人自用加固版：脚本改自托管、中转地址强制 https、面板令牌加长，见 [PERSONAL.md](PERSONAL.md)。
 
 Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用问答和画图改成用你自己的大模型，不需要服务器。
 
@@ -35,25 +37,25 @@ Gemini、ChatGPT 和 Grok 可以基于你发来的照片改图。
 
 ### Surge/Egern 模块
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.sgmodule
+https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/Siri.LLM.sgmodule
 
 ### Loon 插件
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.lpx
+https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/Siri.LLM.lpx
 
 ### Quantumult X 远程重写
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.quanx.conf
+https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/Siri.LLM.quanx.conf
 
 ### Stash 覆写
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.stoverride
+https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/Siri.LLM.stoverride
 
 覆写参数需要 Stash 5.0 及以上。
 
 ### Shadowrocket 模块
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
+https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/Siri.LLM.shadowrocket.sgmodule
 
 脚本用 WebView 引擎，需要 Shadowrocket 2.2.78 及以上。
 

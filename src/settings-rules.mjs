@@ -2,6 +2,7 @@ import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
+import { isSecureProviderURL } from "./urls.mjs";
 
 /**
  * 设置面板提交的值的校验规则。每一项设置（名字和模块参数一一对应）有一条规则：
@@ -91,7 +92,7 @@ const RULES = {
 		const line = singleLine(raw, "中转地址", LIMIT.url);
 		if (line.error || !line.value) return line;
 		const url = normalizeRelayURL(line.value);
-		return url && !/\s/.test(url) ? ok(url) : fail("中转地址要以 http:// 或 https:// 开头。");
+		return url && !/\s/.test(url) ? ok(url) : fail("中转地址要以 https:// 开头（本机/局域网可用 http://）。");
 	},
 	RelayFormat: raw => {
 		const text = raw.trim().toLowerCase();
@@ -164,7 +165,7 @@ const CUSTOM_RULES = {
 	URL: raw => {
 		const line = singleLine(raw, "服务商地址", LIMIT.url);
 		if (line.error || !line.value) return line;
-		return /^https?:\/\/[^/\s]+/i.test(line.value) && !/\s/.test(line.value) ? line : fail("服务商地址要以 http:// 或 https:// 开头。");
+		return isSecureProviderURL(line.value) && !/\s/.test(line.value) ? line : fail("服务商地址要以 https:// 开头（本机/局域网可用 http://）。");
 	},
 	Key: secret("服务商的密钥"),
 	Model: model("模型名称"),

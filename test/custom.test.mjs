@@ -140,10 +140,10 @@ test("resolveCustom：失败时给出原因——不存在、地址没填或不�
 	assert.equal(gone.label, "自定义服务商");
 
 	const noURL = resolveCustom(profile({ Name: "甲", Model: "m" }), "ab12cd");
-	assert.equal(noURL.error, "甲 的地址没填，或不是以 http:// 或 https:// 开头。");
+	assert.equal(noURL.error, "甲 的地址没填，或不是 https:// 开头（本机/局域网可用 http://）。");
 	assert.equal(noURL.label, "甲");
-	assert.equal(resolveCustom(profile({ Name: "甲", URL: "relay.test/v1", Model: "m" }), "ab12cd").error, "甲 的地址没填，或不是以 http:// 或 https:// 开头。");
-	assert.equal(resolveCustom(profile({ Name: "甲", Format: "azure", URL: "ftp://x", Model: "m" }), "ab12cd").error, "甲 的地址没填，或不是以 http:// 或 https:// 开头。");
+	assert.equal(resolveCustom(profile({ Name: "甲", URL: "relay.test/v1", Model: "m" }), "ab12cd").error, "甲 的地址没填，或不是 https:// 开头（本机/局域网可用 http://）。");
+	assert.equal(resolveCustom(profile({ Name: "甲", Format: "azure", URL: "ftp://x", Model: "m" }), "ab12cd").error, "甲 的地址没填，或不是 https:// 开头（本机/局域网可用 http://）。");
 
 	const noModel = resolveCustom(profile({ Name: "甲", URL: "https://r.test" }), "ab12cd");
 	assert.equal(noModel.error, "甲 的模型名称没填。");

@@ -11,15 +11,18 @@ const KEY = "SiriLLMPanelToken";
 export const TOKEN_TTL = 2 * 60 * 60 * 1000;
 
 /**
- * 生成随机令牌（十六进制）。优先用系统的安全随机数；环境里没有时退回 Math.random。
+ * 生成随机令牌（十六进制）。优先用系统的安全随机数；部分代理工具的脚本引擎
+ * 没有 WebCrypto，这时退回 Math.random 并把令牌加长一倍（面板是 Shadowrocket
+ * 上唯一的配置入口，不能因为没有安全随机数就打不开）。
  * @param {number} [bytes] 随机字节数，默认 16（令牌长 32 个字符）
  * @param {{getRandomValues?:(array:Uint8Array)=>unknown}|undefined} [source] 随机数来源，测试时可以传入替身
  * @returns {string} 令牌
  */
 export function randomToken(bytes = 16, source = globalThis.crypto) {
-	const data = new Uint8Array(bytes);
-	if (typeof source?.getRandomValues === "function") source.getRandomValues(data);
-	else for (let i = 0; i < bytes; i++) data[i] = Math.floor(Math.random() * 256);
+	const secure = typeof source?.getRandomValues === "function";
+	const data = new Uint8Array(secure ? bytes : bytes * 2);
+	if (secure) source.getRandomValues(data);
+	else for (let i = 0; i < data.length; i++) data[i] = Math.floor(Math.random() * 256);
 	return Array.from(data, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 

@@ -174,7 +174,10 @@ test("resolveConfig：Provider 填错时给出可选项；密钥前面多写的 
 test("resolveConfig：中转的地址规范化、格式、可以不填密钥", () => {
 	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "https://api.example.com", RelayModel: "m" }).baseURL, "https://api.example.com/v1");
 	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "https://api.example.com/", RelayModel: "m" }).baseURL, "https://api.example.com/v1");
-	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "http://1.2.3.4:3100/v1/", RelayModel: "m" }).baseURL, "http://1.2.3.4:3100/v1");
+	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "http://192.168.1.10:3100/v1/", RelayModel: "m" }).baseURL, "http://192.168.1.10:3100/v1");
+	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "http://localhost:11434", RelayModel: "m" }).baseURL, "http://localhost:11434/v1");
+	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "http://1.2.3.4:3100/v1", RelayModel: "m" }).ok, false);
+	assert.match(resolveConfig({ Provider: "relay", RelayURL: "http://relay.example.com/v1", RelayModel: "m" }).error, /https/);
 	assert.equal(resolveConfig({ Provider: "relay", RelayURL: "https://x.com/api/paas/v4", RelayModel: "m" }).baseURL, "https://x.com/api/paas/v4");
 
 	const ok = resolveConfig({ Provider: "relay", RelayURL: "https://api.example.com/v1", RelayModel: "gpt-4o" });

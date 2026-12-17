@@ -126,7 +126,7 @@ test("Quantumult X：设置面板——「反馈与申诉」跳到面板，页�
 	assert.equal(entry.status, "HTTP/1.1 302 Found");
 	const location = new URL(entry.headers.Location);
 	const token = location.searchParams.get("t");
-	assert.match(token, /^[0-9a-f]{32}$/);
+	assert.match(token, /^[0-9a-f]{32,64}$/);
 
 	const page = await run(qx, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}?t=${token}`, method: "GET" });
 	assert.equal(page.status, "HTTP/1.1 200 OK");

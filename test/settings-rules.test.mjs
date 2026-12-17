@@ -42,12 +42,13 @@ test("模型名称（含绘图模型）：单行、不能有空格；太长拒�
 	assert.match(check("OpenAIModel", "m".repeat(201)).error, /太长了，最多 200/);
 });
 
-test("中转地址：必须 http(s)；只写域名时补 /v1；有空格拒绝；空值保留", () => {
+test("中转地址：必须 https（本机/局域网可 http）；只写域名时补 /v1；有空格拒绝；空值保留", () => {
 	assert.deepEqual(check("RelayURL", " https://example.com/ "), { value: "https://example.com/v1" });
 	assert.deepEqual(check("RelayURL", "http://127.0.0.1:3100/v1/"), { value: "http://127.0.0.1:3100/v1" });
+	assert.match(check("RelayURL", "http://relay.example.com/v1").error, /https/);
 	assert.deepEqual(check("RelayURL", ""), { value: "" });
-	assert.match(check("RelayURL", "example.com/v1").error, /要以 http:\/\/ 或 https:\/\/ 开头/);
-	assert.match(check("RelayURL", "https://a b.com/v1").error, /要以 http:\/\/ 或 https:\/\/ 开头/);
+	assert.match(check("RelayURL", "example.com/v1").error, /要以 https:\/\/ 开头/);
+	assert.match(check("RelayURL", "https://a b.com/v1").error, /要以 https:\/\/ 开头/);
 	assert.match(check("RelayURL", "https://a.com\n/v1").error, /不能有换行/);
 });
 

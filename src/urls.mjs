@@ -35,13 +35,33 @@ export const isOpenAIURL = isHost("api.openai.com");
 export const isXAIURL = isHost("api.x.ai");
 
 /**
- * 规范中转地址：必须以 http(s):// 开头；只写了域名时自动补 /v1。
+ * 地址能不能安全地带密钥发出去：https 一律可以；http 只允许本机和局域网
+ * （localhost、*.local、127./10./192.168./172.16–31.、::1），
+ * 公网 http 会让密钥和对话明文过网，直接拒绝。
+ * @param {string} url 服务商地址
+ * @returns {boolean} 可以带密钥请求就返回 true
+ */
+export function isSecureProviderURL(url) {
+	const match = /^(https?):\/\/([^/\s]+)/i.exec(url.trim());
+	if (!match) return false;
+	if (match[1].toLowerCase() === "https") return true;
+	let host = match[2].split("@").pop().toLowerCase();
+	host = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":")[0];
+	if (host === "localhost" || host === "::1" || host.endsWith(".local")) return true;
+	const parts = host.split(".").map(Number);
+	if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+	const [a, b] = parts;
+	return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
+/**
+ * 规范中转地址：必须以 https:// 开头（本机/局域网可用 http://）；只写了域名时自动补 /v1。
  * @param {string} raw 用户填写的地址
  * @returns {string} 规范后的地址；不合法时返回空字符串
  */
 export function normalizeRelayURL(raw) {
 	const url = raw.trim().replace(/\/+$/, "");
-	if (!/^https?:\/\/[^/\s]+/i.test(url)) return "";
+	if (!isSecureProviderURL(url)) return "";
 	return /^https?:\/\/[^/]+$/i.test(url) ? `${url}/v1` : url;
 }
 
@@ -56,7 +76,7 @@ export function normalizeAzureURL(raw) {
 	const text = raw.trim();
 	const cut = text.indexOf("?");
 	const head = (cut < 0 ? text : text.slice(0, cut)).replace(/\/+$/, "");
-	if (!/^https?:\/\/[^/\s]+/i.test(head)) return null;
+	if (!isSecureProviderURL(head)) return null;
 	const query = cut < 0 ? "" : text.slice(cut + 1);
 	const version = /(?:^|&)api-version=([^&#\s]+)/i.exec(query)?.[1];
 	return { baseURL: head.replace(/\/openai(?:\/(?:deployments\/[^/]+(?:\/.*)?|v1(?:\/.*)?))?$/i, ""), apiVersion: version ?? DEFAULT_AZURE_VERSION };

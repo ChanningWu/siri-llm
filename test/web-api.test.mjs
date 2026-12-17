@@ -96,7 +96,7 @@ test("state：配置不完整时给出原因，原因里没有模块参数名的
 	assert.equal(view.status.balanceSupported, false);
 
 	fresh({ Provider: "relay" });
-	assert.equal((await api("state")).config.error, "中转地址没填，或不是以 http:// 或 https:// 开头。");
+	assert.equal((await api("state")).config.error, "中转地址没填，或不是 https:// 开头（本机/局域网可用 http://）。");
 	fresh({ Provider: "relay", RelayURL: "https://a.com/v1" });
 	assert.equal((await api("state")).config.error, "中转 的模型名称没填。");
 });

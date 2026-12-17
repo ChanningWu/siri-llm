@@ -123,7 +123,8 @@ test("自定义服务商的各项设置：名称、格式、地址、密钥、�
 	assert.deepEqual(check(C("URL"), " https://a.test/v1 "), { value: "https://a.test/v1" });
 	assert.deepEqual(check(C("URL"), "https://r.openai.azure.com?api-version=2025-01-01"), { value: "https://r.openai.azure.com?api-version=2025-01-01" });
 	assert.deepEqual(check(C("URL"), ""), { value: "" });
-	for (const bad of ["a.test/v1", "ftp://a.test", "https://a .test", "https://"]) assert.match(check(C("URL"), bad).error, /服务商地址要以 http:\/\/ 或 https:\/\/ 开头/, bad);
+	for (const bad of ["a.test/v1", "ftp://a.test", "https://a .test", "https://", "http://relay.example.com/v1"]) assert.match(check(C("URL"), bad).error, /服务商地址要以 https:\/\/ 开头/, bad);
+	assert.deepEqual(check(C("URL"), "http://192.168.1.10:11434/v1"), { value: "http://192.168.1.10:11434/v1" });
 	assert.deepEqual(check(C("Key"), "Bearer sk-abc"), { value: "sk-abc" });
 	assert.match(check(C("Key"), "sk abc").error, /服务商的密钥里有空格或中文/);
 	assert.match(check(C("Key"), "密钥").error, /服务商的密钥里有空格或中文/);

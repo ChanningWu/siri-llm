@@ -220,7 +220,7 @@ export function resolveCustom(args, id) {
 	if (!profile.exists) return failed("找不到这个自定义服务商，可能已经删掉了。请在设置面板的「模型」页重新选一家。");
 	const azure = profile.format === "azure";
 	const target = azure ? normalizeAzureURL(profile.url) : { baseURL: normalizeRelayURL(profile.url), apiVersion: undefined };
-	if (!target?.baseURL) return failed(`${profile.name} 的地址没填，或不是以 http:// 或 https:// 开头。`);
+	if (!target?.baseURL) return failed(`${profile.name} 的地址没填，或不是 https:// 开头（本机/局域网可用 http://）。`);
 	if (!profile.model) return failed(`${profile.name} 的${azure ? "部署名" : "模型名称"}没填。`);
 	const filled = value => (Object.keys(value).length > 0 ? value : undefined);
 	return {
