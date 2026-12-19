@@ -187,7 +187,7 @@ security dump-trust-settings -d
 | `relay` | 必须填 `ImageModel` | `RelayKey`，地址用 `RelayURL` |
 
 - Gemini 画图走原生的 `:generateContent`，需要付费的密钥。Imagen 系列已经下线，填了会直接提示。
-- 支持基于原图与上一轮生成图连续改图（修图、换背景、转风格）：在 Siri 里附带照片（或在带照片 / 已画图的会话里追问）要求改图时，模型可把对话中最近一次用户照片（最多 4 张）或上一轮本地保存的生成图一起传给绘图接口。目前支持 **Gemini**（原生 `:generateContent` 附带 `inlineData`）、**ChatGPT**（`api.openai.com` 的 JSON 版 `/images/edits`）和 **Grok**（`api.x.ai` 的 JSON 版 `/images/edits`）；普通中转地址不能改图：模型要求改图时会直接提示；只是带着照片、没有要求改图时，照旧按文字画图。
+- 支持基于原图与上一轮生成图连续改图（修图、换背景、转风格）：在 Siri 里附带照片（或在带照片 / 已画图的会话里追问）要求改图时，模型可把对话中最近一次用户照片（最多 4 张）或上一轮本地保存的生成图一起传给绘图接口。目前支持 **Gemini**（原生 `:generateContent` 附带 `inlineData`）、**ChatGPT**（`api.openai.com` 的 JSON 版 `/images/edits`）和 **Grok**（`api.x.ai` 的 JSON 版 `/images/edits`）；中转或自定义服务商支持 OpenAI JSON 版 `/images/edits` 时，可在「模型 → 绘图」开启「中转改图」并保存。开启后会将参考照片发到该地址，请只授权可信服务。只记住一个地址（`ImageEditURL`），更换地址后需重新开启。未授权的普通中转地址不能改图：模型要求改图时会直接提示；只是带着照片、没有要求改图时，照旧按文字画图。
 - 自定义服务商或中转的地址是 `generativelanguage.googleapis.com` 时，画图也走 Gemini 原生接口；别的地址一律用 OpenAI 风格的 `/images/generations`（模型名以 `gpt-image` 开头时自动要求 JPEG，避免大图超过本地存储上限；上游不认这个参数、回 400 时，去掉它再请求一次）。
 - 对话模型要支持工具调用（这几家的官方接口都支持，中转要看它背后接的模型）。不支持时，脚本会去掉工具再试一次，这时只能聊天、不能画图。
 - 内置官方 ChatGPT 已直接走 OpenAI Responses 接口，`gpt-6-luna`、`gpt-6.2-sol` 等型号均可直接带画图和联网工具；如果通过中转或自定义服务商使用 `gpt-6.2-sol`，请选择 OpenAI Responses 格式。
@@ -195,6 +195,16 @@ security dump-trust-settings -d
 - DeepSeek、内置 Gemini（原生 Google Search）以及经 Claude 接口调 Gemini 打开[联网搜索](#联网搜索)后，单次请求不能同时携带搜索和画图工具，由模型在首轮自动判断并切换（画图或改图直接生图，需要实时信息再切服务端联网搜索）；内置 ChatGPT / Grok（Responses 格式）与 Claude 模型可直接同请求共存。
 - 本地最多保留最近 5 张图（合计约 18 MB 以内），单张不能超过 9 MB。
 - 画图比对话慢，建议 `Timeout` 设到 60 秒以上。对话和画图共用这一个时间额度；画图的生成和下载加起来不超过它。
+
+**异步绘图（可选）**
+
+在「模型 → 绘图」选择中转或自定义服务商。默认同步。确认网关已开启 [Sub2API 异步任务](https://github.com/Wei-Shaw/sub2api/blob/main/docs/ASYNC_IMAGE_TASKS.md) 后，选择「异步 · Sub2API」并保存。协议选项由中转和自定义服务商共用。可先点「画一张试试」，会实际提交一次绘图。
+
+- 自动轮询可选 10、20（默认）、40 秒，或「仅提交」。轮询约每 2 秒一次，仍受本次请求的总时限约束。选择「仅提交」适合 Siri 等待时间较短的设备。
+- 提交成功后会先保存任务号。稍后对 Siri 说「查看刚才的图片」取回当前服务最近一次任务，或重新打开面板，在「模型 → 绘图」按时间取回指定任务。查询不会重新生图。服务端返回的下载链接即使在任务有效期内也可能过期。
+- 本机最多保留 5 条任务记录，24 小时后忽略。仅显示当前服务商、接口根地址和协议匹配的任务。任务记录不保存密钥、提示词、图片或签名链接。换密钥后原任务可能无法取回。
+- 未收到任务号的提交无法恢复。不会自动重发或回退到同步接口，以免重复计费。异步协议不改变参考图权限。
+
 - 要让 Surge 能拦下图片请求，模块会把 `yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com` 加进 MITM 主机名。千问真实生成的图片路径不一样，不会被拦。
 
 ### 视频

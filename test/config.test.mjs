@@ -346,3 +346,9 @@ test("视觉智能提示词：不填用内置的，填了用填的；和对话�
 	const other = resolveConfig({ GrokKey: "k", SystemPrompt: "S", ComposePrompt: "C" });
 	assert.equal(other.visionPrompt, DEFAULT_VISION_PROMPT);
 });
+
+test("中转改图授权不会跟随地址变更", () => {
+	const args = { GrokKey: "g", ImageProvider: "relay", ImageModel: "img", ImageEditURL: "https://img.example.com" };
+	assert.equal(resolveConfig({ ...args, RelayURL: args.ImageEditURL + "/v1" }).image.openAIEdit, true);
+	assert.ok(!resolveConfig({ ...args, RelayURL: args.ImageEditURL + ".other.example" }).image.openAIEdit);
+});

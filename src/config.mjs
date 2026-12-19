@@ -92,13 +92,18 @@ export const IMAGE_PROVIDERS = Object.keys(PROVIDERS).filter(name => PROVIDERS[n
 /** Imagen 已从 Gemini API 下线，发过去只会 404；Google 的地址配了 imagen 模型时，直接说明该换什么 */
 const imagenGone = (baseURL, model) => (isGeminiURL(baseURL) && /^(?:models\/)?imagen/i.test(model) ? "Imagen 系列已经从 Gemini API 下线，请把绘图模型（ImageModel）改成 gemini-nano-banana-3。" : "");
 
-/** 画图请求的额外参数：gpt-image 默认要 JPEG；Gemini 绘图按依据表的自动预设（如 Nano Banana 3 默认 MINIMAL）提速（均标为 optionalExtra）。用户显式配置了 ImageThinkingLevel 时以用户为准 */
+/** 画图请求的额外参数：gpt-image 默认要 JPEG；Gemini 绘图按依据表的自动预设（如 Nano Banana 3 默认 MINIMAL）提速（均标为 optionalExtra）。模型允许调整时，用户显式配置的 ImageThinkingLevel 优先 */
 function imageExtra(baseURL, model, own = {}, thinkingLevel = "") {
-	const explicit = buildImageThinkingExtra(baseURL, thinkingLevel);
-	const autoThinking = isGeminiURL(baseURL) && !explicit && !("thinkingConfig" in own) ? findThinkingEntry(model, "image")?.preset : "";
+	const entry = findThinkingEntry(model, "image");
+	const adjustable = !entry?.unsupported && !entry?.fixed;
+	const explicit = adjustable ? buildImageThinkingExtra(baseURL, thinkingLevel) : null;
+	const autoThinking = adjustable && isGeminiURL(baseURL) && !explicit && !("thinkingConfig" in own) ? entry?.preset : "";
 	const soft = autoThinking ? buildImageThinkingExtra(baseURL, autoThinking) : !isGeminiURL(baseURL) && /^gpt-image/i.test(model) && !("output_format" in own) ? { output_format: "jpeg" } : {};
 	return { extra: { ...soft, ...own, ...explicit }, ...(Object.keys(soft).length > 0 && { optionalExtra: Object.keys(soft) }) };
 }
+
+// 授权只对保存的完整绘图地址生效，切换中转时不沿用。
+const editPermission = (args, baseURL) => normalizeRelayURL(args.ImageEditURL ?? "") === baseURL ? { openAIEdit: true } : {};
 
 /**
  * 整理画图配置。画图和对话共用同一家的密钥，所以只需要再选「谁来画」和模型名。
@@ -124,7 +129,7 @@ function resolveImage(args) {
 	const gone = imagenGone(baseURL, model);
 	if (gone) return failed(gone);
 	if (!key && name !== "relay") return failed(`${preset.label} 的密钥（${preset.arg}Key）没填，画图要用它。`);
-	return { ok: true, provider: name, label: preset.label, baseURL, key, model, ...imageExtra(baseURL, model, preset.image.body?.(model), text("ImageThinkingLevel")) };
+	return { ok: true, provider: name, label: preset.label, baseURL, key, model, ...(name === "relay" && editPermission(args, baseURL)), ...imageExtra(baseURL, model, preset.image.body?.(model), text("ImageThinkingLevel")) };
 }
 
 /**
@@ -151,6 +156,7 @@ function resolveCustomImage(args, id) {
 		baseURL,
 		key: profile.key,
 		model,
+		...editPermission(args, baseURL),
 		...imageExtra(baseURL, model, {}, args.ImageThinkingLevel ?? ""),
 		...(profile.userAgent && { userAgent: profile.userAgent }),
 		...(Object.keys(profile.headers).length > 0 && { headers: profile.headers }),
@@ -162,7 +168,11 @@ function resolveCustomImage(args, id) {
  * @param {Record<string, string>} args 参数
  * @returns {ReturnType<typeof resolveImage>} null 表示没开画图
  */
-export const resolveImageConfig = args => resolveImage(args);
+export function resolveImageConfig(args) {
+	const image = resolveImage(args);
+	if (!image?.ok || args.ImageProtocol !== "sub2api" || !(image.provider === "relay" || parseProviderId(image.provider))) return image;
+	return { ...image, protocol: args.ImageProtocol, pollSeconds: ["0", "10", "20", "40"].includes(args.ImageWait) ? Number(args.ImageWait) : 20 };
+}
 
 /**
  * 内置服务商的地址、格式、模型和密钥。
@@ -225,7 +235,7 @@ export function resolveConfig(args) {
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
 	const search = text("WebSearch") === "1" ? resolveServerTools(base) : null;
-	const image = resolveImage(args);
+	const image = resolveImageConfig(args);
 	const maxTokens = Number.parseInt(text("MaxTokens"), 10);
 	return {
 		...base,

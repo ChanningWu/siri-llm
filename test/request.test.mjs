@@ -568,9 +568,10 @@ test("改图：带照片提问但模型没要求改图，绘图服务商又不�
 	assert.ok(frames.some(f => f.event.endsWith("image_generator_call.completed")));
 });
 
-test("改图：OpenAI、Grok 官方绘图走 JSON 版 /images/edits，原图带在请求里，Siri 照样收到图片", async t => {
+test("改图：已授权的中转、OpenAI 和 Grok 官方绘图走 JSON 版 /images/edits，原图带在请求里，Siri 照样收到图片", async t => {
 	const photo = "data:image/jpeg;base64,QUJDRA==";
 	const cases = [
+		{ host: "https://img.example.com", args: { ImageProvider: "relay", RelayURL: "https://img.example.com", ImageEditURL: "https://img.example.com/v1", RelayKey: "k", ImageModel: "img" }, auth: "Bearer k", source: { images: [{ image_url: photo }] } },
 		{ host: "https://api.openai.com", args: { ImageProvider: "openai", OpenAIKey: "sk-o" }, auth: "Bearer sk-o", source: { images: [{ image_url: photo }], output_format: "jpeg" } },
 		{ host: "https://api.x.ai", args: { ImageProvider: "grok", GrokKey: "xai-g" }, auth: "Bearer xai-g", source: { image: { url: photo, type: "image_url" } } },
 	];
@@ -1448,4 +1449,21 @@ test("联网搜索（Claude）和画图并存：管理员关了联网搜索（40
 		up.requests.map(req => toolNames(req.body)),
 		[["generate_image", "web_search_20250305"], ["generate_image"]],
 	);
+});
+
+test("异步绘图：只提交一次，新会话取回图片不再调用对话模型", async t => {
+	const up = await startFakeProvider({
+		chat: () => ({ body: toolCall({ prompt: "cat", caption: "猫" }) }),
+		other: req => req.url.endsWith("/async")
+			? { status: 202, body: { task_id: "imgtask_123", status: "processing" } }
+			: { body: { task_id: "imgtask_123", status: "completed", result: { data: [{ b64_json: bytesToBase64(fakePng(64, 64, 500)) }] } } },
+	});
+	t.after(() => up.close());
+	surge.reset();
+	const args = relayArgs(up, { ImageProvider: "relay", ImageModel: "img", ImageProtocol: "sub2api", ImageWait: "0" });
+	const first = await trigger({ args, body: ask("画只猫") });
+	assert.match(first.json.content, /正在生成/);
+	const next = await trigger({ args, body: ask("查看刚才的图片") });
+	assert.ok(next.frames.some(f => f.event.endsWith("image_generator_call.completed")));
+	assert.deepEqual(up.requests.map(r => r.url), ["/v1/chat/completions", "/v1/images/generations/async", "/v1/images/tasks/imgtask_123"]);
 });

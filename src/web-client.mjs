@@ -35,7 +35,7 @@ export function client(boot) {
 	let saving = false;
 	let toastTimer = 0;
 	/** 只属于界面的临时状态 */
-	const ui = { page: "overview", open: {}, promptMode: {}, modelMeta: { chat: {}, image: {} }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
+	const ui = { page: "overview", open: {}, promptMode: {}, modelMeta: { chat: null, image: null }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
 	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
 	const LIVE = new Set(["value", "disabled", "selected"]);
@@ -148,6 +148,7 @@ export function client(boot) {
 	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
+	const imageModel = item => val("ImageModel").trim() || item.image.model || "";
 	/** 密钥可以不填：自己搭的中转、自定义服务商 */
 	const keyOptional = item => item.relay || item.custom;
 	const seconds = ms => (ms / 1000).toFixed(1) + " 秒";
@@ -442,10 +443,20 @@ export function client(boot) {
 		max: "最高 (max)",
 	};
 
+	/** 模型能力来自当前服务商的接口，不能沿用其他服务商或中转地址的结果。 */
+	const modelMetaKey = target => {
+		const item = target === "image" ? imageProvider() : provider();
+		const url = item?.relay ? val("RelayURL") : item?.custom ? val(fieldName(item.cid, "URL")) : "";
+		const format = target === "chat" ? (item?.relay ? val("RelayFormat") : item?.format) : "";
+		return JSON.stringify([item?.id, url, format]);
+	};
+
 	/** 按「接口返回的实时能力 → 官方依据表 → 手填输入框」决定当前模型的思考强度控件 */
 	const resolveThinkingSpec = (target, model) => {
 		const raw = String(model || "").trim();
-		const apiMeta = raw ? ui.modelMeta[target]?.[raw] || ui.modelMeta[target]?.[raw.replace(/^models\//i, "")] : null;
+		const cached = ui.modelMeta[target];
+		const meta = cached?.key === modelMetaKey(target) ? cached.meta : {};
+		const apiMeta = raw ? meta[raw] || meta[raw.replace(/^models\//i, "")] : null;
 		if (apiMeta?.levels?.length) return { kind: "select", levels: apiMeta.levels, note: "可选档位来自服务商接口。" };
 		if (apiMeta?.thinking === false) return { kind: "none", note: "接口返回该模型不支持思考" };
 		const norm = raw.replace(/^models\//i, "").replace(/^[a-z0-9._-]+\//i, "");
@@ -458,6 +469,13 @@ export function client(boot) {
 			}
 		}
 		return { kind: "input", note: "未查到该模型的思考档位，可手动填写（留空自动）。" };
+	};
+
+	/** 保存或测试时按最终绘图模型过滤思考强度，避免编辑中途丢失旧值。空值也能盖住覆写参数。 */
+	const draftWithImageThinking = () => {
+		const item = imageProvider();
+		if (item?.image && val("ImageThinkingLevel") && resolveThinkingSpec("image", imageModel(item)).kind === "none") return { ...draft, ImageThinkingLevel: "" };
+		return draft;
 	};
 
 	/** 思考强度行（包在独立 slot 里，手改模型名时原地切换下拉/输入框，不打断模型输入框焦点） */
@@ -527,7 +545,15 @@ export function client(boot) {
 			picker,
 			textRow({ title: "名称", name: field("Name"), placeholder: "给它起个名字", onedit: rename }),
 			selectRow({ title: "接口格式", name: field("Format"), options: view.formats.map(entry => ({ value: entry.id, label: entry.label })), fallback: "openai", after: () => renderOne("model") }),
-			textRow({ title: "地址", name: field("URL"), placeholder: info.urlPlaceholder }),
+			textRow({
+				title: "地址",
+				name: field("URL"),
+				placeholder: info.urlPlaceholder,
+				onedit: () => {
+					thinking.refresh();
+					if (item.image && imageProvider()?.id === item.id) renderOne("image");
+				},
+			}),
 			textRow({ title: info.modelTitle, name: field("Model"), placeholder: "必填", after: item.format === "azure" ? null : linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh }),
 			thinking.slot,
 			secretRow("密钥", item),
@@ -592,8 +618,20 @@ export function client(boot) {
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
 		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
+		const chatModel = () => val(modelName(item)).trim() || item.model || "";
+		const thinking = thinkingSlotRow("chat", "ThinkingLevel", chatModel);
 		if (item.relay) {
-			rows.push(textRow({ title: "地址", name: "RelayURL", placeholder: "https://example.com/v1" }));
+			rows.push(
+				textRow({
+					title: "地址",
+					name: "RelayURL",
+					placeholder: "https://example.com/v1",
+					onedit: () => {
+						thinking.refresh();
+						if (item.image && imageProvider()?.id === item.id) renderOne("image");
+					},
+				}),
+			);
 			rows.push(
 				row(
 					label("接口格式"),
@@ -612,8 +650,6 @@ export function client(boot) {
 				),
 			);
 		}
-		const chatModel = () => val(modelName(item)) || item.model || "";
-		const thinking = thinkingSlotRow("chat", "ThinkingLevel", chatModel);
 		rows.push(textRow({ title: "模型", name: modelName(item), placeholder: item.model || "必填", after: linkButton("选择", () => pickModel("chat")), onedit: thinking.refresh }));
 		rows.push(thinking.slot);
 		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
@@ -638,14 +674,40 @@ export function client(boot) {
 		const chat = provider();
 		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: renderPage })];
 		if (item) {
-			const imgModel = () => val("ImageModel") || item.image.model || "";
+			const imgModel = () => imageModel(item);
 			const thinking = thinkingSlotRow("image", "ImageThinkingLevel", imgModel);
 			rows.push(textRow({ title: "模型", name: "ImageModel", placeholder: item.image.model || "必填", after: linkButton("选择", () => pickModel("image")), onedit: thinking.refresh }));
 			rows.push(thinking.slot);
+			if (item.relay || item.custom) {
+				const address = (() => {
+					const url = val(item.relay ? "RelayURL" : fieldName(item.cid, "URL")).trim().replace(/\/+$/, "");
+					return /^https?:\/\/[^/]+$/i.test(url) ? url + "/v1" : url;
+				})();
+				const on = !!address && val("ImageEditURL") === address;
+				rows.push(row(
+					grow(label("中转改图"), h("p", { class: "hint" }, "开启后会把参考照片发给当前绘图地址。仅限支持 OpenAI JSON /images/edits 的可信服务。")),
+					!address ? h("span", { class: "hint" }, "请先填写地址") : switchControl(on, "中转改图", next => {
+						edit("ImageEditURL", next ? address : "");
+						renderPage();
+					}),
+				));
+			}
 			if (item.id !== chat.id) rows.push(secretRow("密钥", item), clearKeyRow(item, "image"));
+			if (item.relay || item.custom) {
+				rows.push(selectRow({ title: "绘图协议", name: "ImageProtocol", options: [{ value: "sync", label: "同步" }, { value: "sub2api", label: "异步 · Sub2API" }], after: renderPage }));
+				if (val("ImageProtocol") === "sub2api") {
+					rows.push(selectRow({ title: "自动轮询", name: "ImageWait", options: ["0", "10", "20", "40"].map(value => ({ value, label: value === "0" ? "仅提交" : value + " 秒" })), after: renderPage }));
+					rows.push(h("p", { class: "hint" }, "提交后可说「查看刚才的图片」。仅保留最近 5 个任务，最长 24 小时。"));
+					for (const task of view.imageTasks ?? []) {
+						const state = { completed: "已完成", processing: "已提交", failed: "已失败" }[task.status];
+						rows.push(row(grow(new Date(task.created).toLocaleString() + SEP + state), task.status === "failed" ? null : linkButton("取回", () => runDraw(task.id))));
+					}
+				}
+			}
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
-			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
+			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: () => runDraw() })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
+			else if (ui.drawResult?.pending) rows.push(h("p", { class: "hint" }, ui.drawResult.message));
 			else if (ui.drawResult) {
 				const result = ui.drawResult;
 				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
@@ -998,7 +1060,9 @@ export function client(boot) {
 	async function save() {
 		saving = true;
 		syncBar();
-		const result = await api("save", { set: draft });
+		// 只在用户改了绘图模型、服务商或强度时，才把清理的空值保存到面板设置。
+		const imageChanged = ["ImageProvider", "ImageModel", "ImageThinkingLevel"].some(name => Object.hasOwn(draft, name));
+		const result = await api("save", { set: imageChanged ? draftWithImageThinking() : draft });
 		saving = false;
 		if (!result.ok) {
 			syncBar();
@@ -1062,11 +1126,13 @@ export function client(boot) {
 		reloadStatus();
 	}
 
-	async function runDraw() {
+	async function runDraw(taskId) {
+		if (ui.drawBusy) return;
 		ui.drawBusy = true;
 		ui.drawResult = null;
 		renderOne("image");
-		ui.drawResult = await api("draw", { values: draft, prompt: ui.drawText });
+		ui.drawResult = await api("draw", { values: draftWithImageThinking(), prompt: ui.drawText, taskId });
+		if (ui.drawResult.tasks) view.imageTasks = ui.drawResult.tasks;
 		ui.drawBusy = false;
 		renderOne("image");
 	}
@@ -1123,6 +1189,7 @@ export function client(boot) {
 	 */
 	async function pickModel(target) {
 		const name = target === "image" ? "ImageModel" : modelName(provider());
+		const key = modelMetaKey(target);
 		const sheet = { target, query: "", models: [], hidden: [], showAll: false };
 		ui.sheet = sheet;
 		const items = h("div", { class: "list boxed" });
@@ -1190,10 +1257,8 @@ export function client(boot) {
 		}
 		sheet.models = result.models;
 		sheet.hidden = result.hidden || [];
-		if (result.meta && Object.keys(result.meta).length > 0) {
-			ui.modelMeta[target] = { ...ui.modelMeta[target], ...result.meta };
-			renderOne(target === "image" ? "image" : "model");
-		}
+		ui.modelMeta[target] = { key, meta: result.meta || {} };
+		renderOne(target === "image" ? "image" : "model");
 		body.replaceChildren(search, items);
 		fill();
 	}

@@ -546,7 +546,7 @@ test("绘图：没选服务商时只有一行；选了才出现模型、测试�
 	);
 
 	panel.choose(panel.select("绘图", "服务商"), "relay");
-	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型", "思考强度"]);
+	assert.deepEqual(panel.labels("绘图"), ["服务商", "模型", "思考强度", "中转改图", "绘图协议"]);
 	assert.match(panel.section("绘图").querySelector(".foot").textContent, /和对话用的是同一把密钥/);
 	assert.equal(panel.hasButton("画一张试试"), true);
 
@@ -1094,4 +1094,232 @@ test("思考强度：按对话和绘图模型动态切换下拉档位；接口�
 	);
 	panel.type(panel.input("对话模型", "模型"), "claude-no-think");
 	assert.match(panel.value("对话模型", "思考强度"), /接口返回该模型不支持思考/);
+});
+
+test("绘图思考强度：保存 low 后手动切换到 GPT Image，保存前后的绘图请求均不带旧值", async t => {
+	const png = fakePng(64, 64);
+	const up = await startFakeProvider({
+		image: req => ("reasoning_effort" in req.body ? { status: 400, body: { error: { message: "unsupported reasoning_effort" } } } : { body: { data: [{ b64_json: bytesToBase64(png) }] } }),
+	});
+	t.after(() => up.close());
+	const panel = await openPanel({ app: "Stash", args: { ...RELAY, RelayURL: up.url + "/v1", ImageProvider: "relay", ImageModel: "gpt-6.2-sol" } });
+	panel.type(panel.input("绘图", "思考强度"), "low");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageThinkingLevel, "low");
+
+	panel.type(panel.input("绘图", "模型"), "gpt-image-2.6-flare");
+	assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+	panel.type(panel.area("绘图"), "a cat");
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.ok(panel.section("绘图").querySelector(".result").hasClass("good"));
+	assert.equal(readSettings().ImageThinkingLevel, "low", "测试不会提前保存草稿");
+
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageThinkingLevel, "");
+	assert.equal(readSettings().ImageModel, "gpt-image-2.6-flare");
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.ok(panel.section("绘图").querySelector(".result").hasClass("good"));
+	const requests = up.requests.filter(request => request.url.endsWith("/images/generations"));
+	assert.equal(requests.length, 2);
+	for (const { body } of requests) assert.deepEqual(body, { model: "gpt-image-2.6-flare", prompt: "a cat", output_format: "jpeg" });
+});
+
+test("绘图思考强度：从列表切换到不支持思考的模型后，用保存的空值盖住 Stash 覆写参数；放弃修改时旧值仍可用", async t => {
+	const up = await startFakeProvider({ other: () => ({ body: { data: [{ id: "gpt-image-2.6-flare" }] } }) });
+	t.after(() => up.close());
+	const panel = await openPanel({ app: "Stash", args: { ...RELAY, RelayURL: up.url + "/v1", ImageProvider: "relay", ImageModel: "gpt-6.2-sol", ImageThinkingLevel: "low" } });
+	assert.equal(panel.input("绘图", "思考强度").value, "low");
+	assert.equal(panel.barShown(), false);
+	async function pickImage() {
+		panel.cardButton("绘图", "选择").click();
+		await panel.settle();
+		panel.sheet().findAll(element => element.hasClass("pick") && element.textContent === "gpt-image-2.6-flare")[0].click();
+	}
+	await pickImage();
+	panel.button("放弃").click();
+	await panel.settle();
+	assert.equal(panel.input("绘图", "思考强度").value, "low");
+	assert.deepEqual(readSettings(), {});
+	await pickImage();
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageThinkingLevel, "");
+	assert.equal(readSettings().ImageModel, "gpt-image-2.6-flare");
+});
+
+test("绘图思考强度：切换服务商并使用不支持思考强度的默认绘图模型时清理旧值", async () => {
+	const panel = await openPanel({ args: { ...RELAY, ImageProvider: "gemini", ImageThinkingLevel: "high" } });
+	assert.equal(panel.value("绘图", "思考强度"), "高 (high)");
+	panel.choose(panel.select("绘图", "服务商"), "openai");
+	assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageThinkingLevel, "");
+	assert.equal(readSettings().ImageProvider, "openai");
+});
+
+test("绘图思考强度：临时清空或修改模型名后改回原模型，仍保留已保存的思考强度", async () => {
+	const model = "gpt-6.2-sol";
+	const panel = await openPanel({ args: { ...RELAY, ImageProvider: "openai", OpenAIKey: "k", ImageModel: model } });
+	panel.type(panel.input("绘图", "思考强度"), "high");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageThinkingLevel, "high");
+
+	for (const temporary of ["", "gpt-image-2.6-flare"]) {
+		panel.type(panel.input("绘图", "模型"), temporary);
+		assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+		panel.type(panel.input("绘图", "模型"), model);
+		assert.equal(panel.input("绘图", "思考强度").value, "high");
+		assert.equal(panel.barShown(), false, "恢复原模型后不应有残留的修改");
+	}
+	assert.deepEqual(readSettings(), { ImageThinkingLevel: "high" });
+});
+
+test("绘图思考强度：测试接口声明不支持思考的模型时不发旧值，切回原模型后仍保留旧设置", async t => {
+	const png = fakePng(64, 64);
+	const up = await startFakeProvider({
+		other: () => ({ body: { data: [{ id: "future-no-thinking", thinking: false }] } }),
+		image: req => ("reasoning_effort" in req.body ? { status: 400, body: { error: { message: "unsupported reasoning_effort" } } } : { body: { data: [{ b64_json: bytesToBase64(png) }] } }),
+	});
+	t.after(() => up.close());
+	const panel = await openPanel({ args: { ...RELAY, RelayURL: up.url + "/v1", ImageProvider: "relay", ImageModel: "future-thinker", ImageThinkingLevel: "high" } });
+	panel.cardButton("绘图", "选择").click();
+	await panel.settle();
+	panel.sheet().findAll(element => element.hasClass("pick") && element.textContent === "future-no-thinking")[0].click();
+	assert.match(panel.value("绘图", "思考强度"), /接口返回该模型不支持思考/);
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.ok(panel.section("绘图").querySelector(".result").hasClass("good"));
+	assert.ok(!("reasoning_effort" in up.requests.find(req => req.url.endsWith("/images/generations")).body));
+	panel.type(panel.input("绘图", "模型"), "future-thinker");
+	assert.equal(panel.input("绘图", "思考强度").value, "high");
+	assert.equal(panel.barShown(), false);
+	assert.deepEqual(readSettings(), {});
+});
+
+test("思考能力缓存：相同模型名切换到另一家服务商时不沿用旧服务商的能力，保留 Gemini 的 high", async t => {
+	const chatModel = "gemini-4-hydrogen";
+	const imageModel = "gemini-nano-banana-3";
+	const png = fakePng(64, 64);
+	const up = await startFakeProvider({
+		other: req =>
+			req.url.endsWith(":generateContent")
+				? { body: { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: bytesToBase64(png) } }] } }] } }
+				: { body: { data: [{ id: chatModel, thinking: false }, { id: imageModel, thinking: false }] } },
+	});
+	t.after(() => up.close());
+	const panel = await openPanel({ args: { ...RELAY, RelayURL: up.url + "/v1", RelayModel: chatModel, GeminiModel: chatModel, GeminiKey: "k", ThinkingLevel: "high", ImageProvider: "relay", ImageModel: imageModel, ImageThinkingLevel: "high" } });
+	const previousRoute = surge.route;
+	surge.route = url => url.replace("https://generativelanguage.googleapis.com", up.url);
+	t.after(() => {
+		surge.route = previousRoute;
+	});
+	for (const card of ["对话模型", "绘图"]) {
+		panel.cardButton(card, "选择").click();
+		await panel.settle();
+		panel.button("取消").click();
+		assert.match(panel.value(card, "思考强度"), /接口返回该模型不支持思考/);
+	}
+	panel.choose(panel.select("对话模型", "服务商"), "gemini");
+	panel.choose(panel.select("绘图", "服务商"), "gemini");
+	assert.equal(panel.value("对话模型", "思考强度"), "高 (high)");
+	assert.equal(panel.value("绘图", "思考强度"), "高 (high)");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(panel.value("绘图", "思考强度"), "高 (high)");
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.ok(panel.section("绘图").querySelector(".result").hasClass("good"));
+	const request = up.requests.find(req => req.url.endsWith(":generateContent"));
+	assert.deepEqual(request.body.generationConfig, { responseModalities: ["IMAGE"], thinkingConfig: { thinkingLevel: "HIGH" } });
+});
+
+test("思考能力缓存：同一中转修改地址时，聊天和绘图都不再使用旧地址的能力", async t => {
+	const model = "gemini-nano-banana-3";
+	const up = await startFakeProvider({ other: () => ({ body: { data: [{ id: model, thinking: false }] } }) });
+	t.after(() => up.close());
+	const panel = await openPanel({ args: { ...RELAY, RelayURL: up.url + "/v1", RelayModel: model, ImageProvider: "relay", ImageModel: model, ImageThinkingLevel: "high" } });
+	for (const card of ["对话模型", "绘图"]) {
+		panel.cardButton(card, "选择").click();
+		await panel.settle();
+		panel.button("取消").click();
+		assert.match(panel.value(card, "思考强度"), /接口返回该模型不支持思考/);
+	}
+	panel.type(panel.input("对话模型", "地址"), "https://other-relay.test/v1");
+	assert.ok(panel.input("对话模型", "思考强度"), "未知对话模型应回退到手填");
+	assert.equal(panel.value("绘图", "思考强度"), "高 (high)");
+});
+
+test("绘图思考强度：只保存对话模型时，不覆盖 Stash 覆写里的绘图思考强度", async () => {
+	const panel = await openPanel({
+		app: "Stash",
+		args: { ...RELAY, ImageProvider: "relay", ImageModel: "gpt-image-2.6-flare", ImageThinkingLevel: "low" },
+	});
+	assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+	panel.type(panel.input("对话模型", "模型"), "new-chat");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.deepEqual(panel.calls.filter(call => call.action === "save").at(-1).body.set, { RelayModel: "new-chat" });
+	assert.deepEqual(readSettings(), { RelayModel: "new-chat" });
+});
+
+test("绘图思考强度：模型名只有空格时，按服务商默认模型显示并在保存时清理不适用的值", async () => {
+	const panel = await openPanel({ args: { ...RELAY, ImageProvider: "openai", OpenAIKey: "k", ImageModel: "gpt-6.2-sol", ImageThinkingLevel: "low" } });
+	assert.equal(panel.input("绘图", "思考强度").value, "low");
+	panel.type(panel.input("绘图", "模型"), "   ");
+	assert.ok(!panel.input("绘图", "思考强度"), "纯空格应该使用不支持思考强度的默认模型");
+	assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+	panel.button("保存").click();
+	await panel.settle();
+	assert.deepEqual(readSettings(), { ImageModel: "", ImageThinkingLevel: "" });
+	assert.match(panel.value("绘图", "思考强度"), /不支持思考强度/);
+});
+
+test("对话思考强度：纯空格模型名按服务商默认模型显示可用档位", async () => {
+	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "k", OpenAIModel: "future-chat", ThinkingLevel: "high" } });
+	assert.equal(panel.input("对话模型", "思考强度").value, "high");
+	panel.type(panel.input("对话模型", "模型"), "   ");
+	assert.ok(panel.select("对话模型", "思考强度"), "应显示默认模型的下拉档位");
+	assert.equal(panel.value("对话模型", "思考强度"), "高 (high)");
+});
+
+test("中转改图：默认关闭，保存时绑定绘图地址，可以撤销", async () => {
+	const panel = await openPanel({ args: { ...RELAY, ImageProvider: "relay", ImageModel: "img" } });
+	panel.go("模型");
+	assert.equal(panel.switchOf("中转改图").getAttribute("aria-checked") === "true", false);
+	panel.switchOf("中转改图").click();
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(readSettings().ImageEditURL, RELAY.RelayURL);
+	assert.equal(panel.switchOf("中转改图").getAttribute("aria-checked") === "true", true);
+	panel.switchOf("中转改图").click();
+	panel.button("保存").click();
+	await panel.settle();
+	assert.ok(!readSettings().ImageEditURL);
+});
+
+test("异步绘图：面板切换协议、只提交、手动取回", async t => {
+	const png = fakePng(64, 64, 500);
+	const up = await startFakeProvider({
+		other: req => req.url.endsWith("/async")
+			? { status: 202, body: { task_id: "draw1", status: "processing" } }
+			: { body: { task_id: "draw1", status: "completed", result: { data: [{ b64_json: bytesToBase64(png) }] } } },
+	});
+	t.after(() => up.close());
+	const panel = await openPanel({ args: { ...RELAY, RelayURL: up.url, ImageProvider: "relay", ImageModel: "img" } });
+	panel.go("模型");
+	panel.choose(panel.select("绘图", "绘图协议"), "sub2api");
+	panel.choose(panel.select("绘图", "自动轮询"), "0");
+	panel.button("画一张试试").click();
+	await panel.settle();
+	assert.match(panel.section("绘图").textContent, /正在生成/);
+	panel.button("取回").click();
+	await panel.settle();
+	assert.equal(panel.section("绘图").querySelector("img").attrs.src, "data:image/png;base64," + bytesToBase64(png));
+	assert.deepEqual(up.requests.map(r => r.url), ["/v1/images/generations/async", "/v1/images/tasks/draw1"]);
 });

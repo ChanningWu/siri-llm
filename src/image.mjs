@@ -37,8 +37,9 @@ export function sourceImages(messages) {
 	return [];
 }
 
-/** 这个绘图服务商能不能基于原图改图（Gemini、ChatGPT、Grok 的官方地址），要和 buildImageRequest 里的分支一致 */
-export const canEditImages = ({ baseURL }) => isGeminiURL(baseURL) || isOpenAIURL(baseURL) || isXAIURL(baseURL);
+// 官方接口沿用各自的协议，只有明确授权的其他地址才走 OpenAI JSON 改图。
+const usesOpenAIEdit = ({ baseURL, openAIEdit }) => isOpenAIURL(baseURL) || (openAIEdit === true && !isXAIURL(baseURL));
+export const canEditImages = image => isGeminiURL(image.baseURL) || usesOpenAIEdit(image) || isXAIURL(image.baseURL);
 
 /** 让对话模型决定「要不要画图/改图、怎么画」的工具。模型调用它，脚本再去请求画图或改图接口 */
 export const IMAGE_TOOL = {
@@ -54,6 +55,10 @@ export const IMAGE_TOOL = {
 		required: ["prompt", "caption"],
 	},
 };
+
+function buildOpenAIEditBody(image, prompt, images) {
+	return { model: image.model, prompt, images: images.map(img => ({ image_url: dataUrl(img) })), ...image.extra };
+}
 
 /**
  * 构造画图或改图请求。地址是 Google 的，走 Gemini 原生的 :generateContent
@@ -78,11 +83,11 @@ export function buildImageRequest(image, prompt, images = []) {
 	const root = apiRoot(image.baseURL);
 	const auth = mergeHeaders({ ...headers, ...(image.key && { Authorization: `Bearer ${image.key}` }) }, image.headers);
 	if (images.length > 0) {
-		if (isOpenAIURL(image.baseURL)) {
+		if (usesOpenAIEdit(image)) {
 			return {
 				url: endpoint(root, "/images/edits"),
 				headers: auth,
-				body: JSON.stringify({ model: image.model, prompt, images: images.map(img => ({ image_url: dataUrl(img) })), ...image.extra }),
+				body: JSON.stringify(buildOpenAIEditBody(image, prompt, images)),
 			};
 		}
 		if (isXAIURL(image.baseURL)) {
@@ -93,7 +98,7 @@ export function buildImageRequest(image, prompt, images = []) {
 				body: JSON.stringify({ model: image.model, prompt, ...ref, ...image.extra }),
 			};
 		}
-		throw new UpstreamError("当前绘图服务商不支持改图（目前支持 Gemini、ChatGPT 和 Grok）。");
+		throw new UpstreamError("当前绘图服务商不支持改图（兼容 OpenAI JSON 改图的中转可在「模型 → 绘图」开启中转改图）。");
 	}
 	return {
 		url: endpoint(root, "/images/generations"),
@@ -218,7 +223,11 @@ export async function generateImage(image, prompt, options = {}) {
 	images = null;
 	// 下载只能用生成剩下的时间，两段加起来不能超过总时限
 	const left = Math.max(1, secondsLeft(started, timeout));
-	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, { timeout: left, policy });
+	return readImageResult(result, { timeout: left, policy });
+}
+
+export async function readImageResult(result, options) {
+	const bytes = result.b64 ? base64ToBytes(result.b64) : await downloadImage(result.url, options);
 	if (bytes.length === 0) throw new UpstreamError("上游返回的图片是空的。");
 	return bytes;
 }

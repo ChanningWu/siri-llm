@@ -8,6 +8,7 @@ import { USER_AGENT } from "./constants.mjs";
 import { CUSTOM_FIELDS, FORMATS, MAX_CUSTOM, TEMPLATES, customName, parseIds, parseProviderId } from "./custom.mjs";
 import { describeFeatures } from "./features.mjs";
 import { generateImage, inspectImage } from "./image.mjs";
+import { imageTasks, pendingText, runImageTask } from "./image-tasks.mjs";
 import { failureText } from "./llm.mjs";
 import { isChatModel, listModelsWithMeta } from "./models.mjs";
 import { describeEntry, describeTest } from "./panel.mjs";
@@ -147,6 +148,7 @@ export function buildView() {
 		thinkingCatalog: THINKING_CATALOG,
 		features,
 		stats,
+		imageTasks: imageTasks(resolveImageConfig(args)),
 		history: records.map(describeEntry),
 		config: summarize(cfg, resolveImageConfig(args)),
 		status: {
@@ -250,7 +252,7 @@ async function models({ values, target }) {
  * @param {{values?:object,prompt?:string}} body values 是草稿；prompt 是画图的描述，不填就画一只小企鹅
  * @returns {Promise<object>} { ok, label, model, ms, mime, width, height, size, b64 | error }
  */
-async function draw({ values, prompt }) {
+async function draw({ values, prompt, taskId }) {
 	const args = draftArgs(values);
 	const image = resolveImageConfig(args);
 	if (!image) return { ok: false, error: "还没有选绘图的服务商。" };
@@ -259,12 +261,15 @@ async function draw({ values, prompt }) {
 	const started = Date.now();
 	const base = { label: image.label, model: image.model };
 	try {
-		const bytes = await generateImage(image, text, { timeout: WAIT.draw, ...(args.Policy && { policy: args.Policy }) });
+		const options = { timeout: WAIT.draw, policy: args.Policy };
+		if (taskId !== undefined && !image.protocol) throw new Error("请先选择原来的异步绘图协议。");
+		const bytes = image.protocol ? await runImageTask(image, { ...options, prompt: text, id: taskId }) : await generateImage(image, text, options);
+		if (!bytes) return { ok: true, pending: true, message: pendingText, tasks: imageTasks(image) };
 		// 和 Siri 里画图走同样的检查，面板上能看到的才是真正能用的
 		const info = inspectImage(bytes);
-		return { ok: true, ...base, ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: bytes.length, b64: bytesToBase64(bytes) };
+		return { ok: true, ...base, tasks: imageTasks(image), ms: Date.now() - started, mime: info.mime, width: info.width, height: info.height, size: bytes.length, b64: bytesToBase64(bytes) };
 	} catch (error) {
-		return { ok: false, ...base, ms: Date.now() - started, error: failureText(error) };
+		return { ok: false, ...base, tasks: imageTasks(image), ms: Date.now() - started, error: failureText(error) };
 	}
 }
 

@@ -93,6 +93,8 @@ const toggle = raw => {
 };
 
 const RULES = {
+	ImageProtocol: raw => ["sync", "sub2api"].includes(raw) ? ok(raw) : fail("请选择支持的绘图协议。"),
+	ImageWait: raw => ["0", "10", "20", "40"].includes(raw) ? ok(raw) : fail("请选择有效的轮询时间。"),
 	Provider: raw => {
 		if (!raw.trim()) return ok("");
 		const name = resolveProviderName(raw);
@@ -157,6 +159,7 @@ RULES.VisionPrompt = raw => {
 };
 // 接管项的开关，和联网搜索的开关
 for (const { arg } of FEATURES) RULES[arg] = toggle;
+RULES.ImageEditURL = RULES.RelayURL;
 RULES.WebSearch = toggle;
 // 每家服务商的密钥和模型名称
 for (const { arg, label } of Object.values(PROVIDERS)) {

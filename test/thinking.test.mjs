@@ -116,3 +116,32 @@ test("buildImageThinkingExtra / resolveImageConfig：Gemini 绘图显式覆盖�
 
 	assert.deepEqual(buildImageThinkingExtra("https://relay.test/v1", "medium"), { reasoning_effort: "medium" });
 });
+
+test("绘图请求：不支持思考强度的模型忽略显式配置的旧值（内置、中转及自定义服务商）", () => {
+	const cases = [
+		{ ImageProvider: "openai", OpenAIKey: "k", ImageModel: "gpt-image-2.6-flare" },
+		{ ImageProvider: "openai", OpenAIKey: "k" },
+		{ ImageProvider: "grok", GrokKey: "k", ImageModel: "grok-imagine-image-2.0" },
+		{ ImageProvider: "relay", RelayURL: "https://relay.test/v1", ImageModel: "openai/gpt-image-2.6-flare" },
+		{ ImageProvider: "relay", RelayURL: "https://relay.test/v1", ImageModel: "dall-e-3" },
+		{ ImageProvider: "custom:ab12cd", CustomIds: "ab12cd", Custom_ab12cd_Format: "responses", Custom_ab12cd_URL: "https://relay.test/v1", ImageModel: "gpt-image-2.6-flare" },
+	];
+	for (const args of cases) {
+		const image = resolveImageConfig({ ...args, ImageThinkingLevel: "low" });
+		assert.equal(image.ok, true);
+		const body = JSON.parse(buildImageRequest(image, "a cat").body);
+		assert.ok(!("reasoning_effort" in body), image.provider + " / " + image.model);
+		if (image.model === "gpt-image-2.6-flare") assert.equal(body.output_format, "jpeg");
+	}
+});
+
+test("绘图请求：固定思考档位的 Gemini 模型也忽略旧设置", () => {
+	const image = resolveImageConfig({ ImageProvider: "gemini", GeminiKey: "k", ImageModel: "models/gemini-3-pro-image-preview", ImageThinkingLevel: "low" });
+	assert.deepEqual(JSON.parse(buildImageRequest(image, "a cat").body).generationConfig, { responseModalities: ["IMAGE"] });
+	assert.equal(image.optionalExtra, undefined);
+});
+
+test("绘图请求：未知模型仍允许手填思考强度", () => {
+	const image = resolveImageConfig({ ImageProvider: "relay", RelayURL: "https://relay.test/v1", ImageModel: "future-img", ImageThinkingLevel: "ultra" });
+	assert.equal(JSON.parse(buildImageRequest(image, "a cat").body).reasoning_effort, "ultra");
+});

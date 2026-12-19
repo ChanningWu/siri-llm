@@ -4,6 +4,7 @@ import { defaultSystemPrompt, resolveConfig } from "./config.mjs";
 import { FEATURE_NAMES, identifyFeature, isEnabled } from "./features.mjs";
 import { headerOf } from "./headers.mjs";
 import { IMAGE_TOOL, canEditImages, generateImage, publishImage, sourceImages } from "./image.mjs";
+import { imageTasks, isImageQuery, pendingText, runImageTask } from "./image-tasks.mjs";
 import { callModel, imageRejected, toolsRejected } from "./llm.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { notify } from "./notify.mjs";
@@ -108,9 +109,12 @@ async function drawImage(cfg, messages, call, replyText, left) {
 	if (images.length) log.info(`改图：附带原图 ${images.length} 张`);
 	try {
 		// 发出请求后即释放本地引用，避免旧图 base64 与新图解码/落盘重叠占满代理扩展内存
-		const pending = generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy, images });
+		const pending = cfg.image.protocol
+			? runImageTask(cfg.image, { prompt, timeout: left(), policy: cfg.policy, images })
+			: generateImage(cfg.image, prompt, { timeout: left(), policy: cfg.policy, images });
 		images = null;
 		const bytes = await pending;
+		if (!bytes) return { ok: true, kind: "text", text: pendingText };
 		return { ok: true, kind: "image", text: caption, image: { ...publishImage(bytes), prompt } };
 	} catch (error) {
 		return fail(reasonOf(error));
@@ -174,6 +178,17 @@ const PROMPT_SEARCH = "用户询问最新新闻、天气、价格、汇率、赛
  * @returns {Promise<{ok:boolean,kind:"text"|"image",text:string,annotations?:object[],error?:string,image?:object}>} 本次结果；失败时 text 是给用户看的说明；annotations 是联网搜索的来源引用
  */
 async function converse(cfg, messages, started) {
+	if (cfg.image?.protocol && isImageQuery(userText(messages))) {
+		const latest = imageTasks(cfg.image)[0];
+		if (!latest) return { ok: true, kind: "text", text: "当前服务没有可取回的绘图任务。" };
+		try {
+			const bytes = await runImageTask(cfg.image, { id: latest.id, timeout: cfg.timeout, policy: cfg.policy });
+			if (!bytes) return { ok: true, kind: "text", text: pendingText };
+			return { ok: true, kind: "image", text: "这是刚才的图片。", image: { ...publishImage(bytes), prompt: "取回图片" } };
+		} catch (error) {
+			return failure(cfg, reasonOf(error));
+		}
+	}
 	const left = () => secondsLeft(started, cfg.timeout);
 	const input = cfg.vision ? messages : stripImages(messages);
 	const fail = reason => failure(cfg, reason);
