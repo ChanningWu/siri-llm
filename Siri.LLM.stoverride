@@ -4,7 +4,7 @@ author: 'baby'
 homepage: 'https://github.com/ChanningWu/siri-llm/tree/personal-hardened'
 icon: 'https://raw.githubusercontent.com/ChanningWu/siri-llm/personal-hardened/icons/siri-llm.png'
 category: 'AI'
-date: '2026-12-19'
+date: '2026-12-21'
 version: '1.7.0'
 arguments-version: 1
 arguments:
